@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <!-- Responsive viewport for phones, tablets, and desktops -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mukesh Search Engine - Private Document Search</title>
+
+    <!-- External Libraries (CDN) for browser-side PDF and Word (.docx) extraction -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+
+    <style>
+        /* =========================================
+           GLOBAL STYLES & VARIABLES
+           ========================================= */
+        :root {
+            --primary: #2563eb;
+            --primary-dark: #1d4ed8;
+            --bg-color: #f1f5f9;
+            --card-bg: #ffffff;
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+            --highlight-bg: #fef08a;
+            --highlight-active: #fb923c;
+            --border-color: #e2e8f0;
+            --danger: #ef4444;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* =========================================
+           LOGIN SCREEN
+           ========================================= */
+        #login-screen {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 16px;
+        }
+
+        .login-card {
+            background: var(--card-bg);
+            padding: 32px 24px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.08);
+            width: 100%;
+            max-width: 420px;
+        }
+
+        .login-card h1 {
+            font-size: 24px;
+            margin-bottom: 8px;
+            color: var(--primary);
+            text-align: center;
+        }
+
+        .login-card p.subtitle {
+            color: var(--text-muted);
+            font-size: 14px;
+            text-align: center;
+            margin-bottom: 24px;
+        }
+
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 6px;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 12px 14px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 16px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .form-group input:focus {
+            border-color: var(--primary);
+        }
+
+        .btn {
+            display: inline-block;
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+            text-align: center;
+        }
+
+        .btn:hover {
+            background: var(--primary-dark);
+        }
+
+        .btn-full {
+            width: 100%;
+        }
+
+        .btn-danger {
+            background: var(--danger);
+            padding: 8px 16px;
+            font-size: 14px;
+        }
+
+        .btn-danger:hover {
+            background: #dc2626;
+        }
+
+        #login-error {
+            color: var(--danger);
+            font-size: 13px;
+            margin-top: 12px;
+            text-align: center;
+            min-height: 18px;
+        }
+
+        .demo-accounts {
+            margin-top: 24px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border-color);
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .demo-accounts ul {
+            margin-top: 8px;
+            padding-left: 18px;
+            line-height: 1.6;
+        }
+
+        /* =========================================
+           MAIN DASHBOARD
+           ========================================= */
+        header {
+            background: var(--card-bg);
+            padding: 14px 24px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .brand {
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--primary);
+        }
+
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 14px;
+            flex-wrap: wrap;
+        }
+
+        .container {
+            max-width: 960px;
+            width: 100%;
+            margin: 20px auto;
+            padding: 0 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .card {
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+        }
+
+        .card h2 {
+            font-size: 17px;
+            margin-bottom: 14px;
+        }
+
+        /* Upload Area */
+        .upload-box {
+            border: 2px dashed #cbd5e1;
+            border-radius: 10px;
+            padding: 28px 16px;
+            text-align: center;
+            background: #f8fafc;
+            cursor: pointer;
+            transition: border-color 0.2s, background 0.2s;
+        }
+
+        .upload-box:hover {
+            border-color: var(--primary);
+            background: #eff6ff;
+        }
+
+        .upload-actions {
+            margin-top: 14px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .upload-actions .btn {
+            padding: 10px 20px;
+            font-size: 14px;
+        }
+
+        #file-input {
+            display: none;
+        }
+
+        .progress-bar-wrap {
+            width: 100%;
+            height: 8px;
+            background: #e2e8f0;
+            border-radius: 99px;
+            margin-top: 12px;
+            overflow: hidden;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: var(--primary);
+            transition: width 0.2s ease;
+        }
+
+        #status-msg {
+            font-size: 13px;
+            color: var(--primary);
+            margin-top: 10px;
+            font-weight: 500;
+        }
+
+        /* Search Bar */
+        .search-bar {
+            display: flex;
+            gap: 10px;
+        }
+
+        .search-bar input {
+            flex: 1;
+            padding: 12px 14px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 16px;
+            outline: none;
+            min-width: 0;
+        }
+
+        .search-bar input:focus {
+            border-color: var(--primary);
+        }
+
+        /* Results Area */
+        .results-meta {
+            font-size: 14px;
+            color: var(--text-muted);
+            margin-bottom: 14px;
+        }
+
+        .result-item {
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 14px;
+            margin-bottom: 14px;
+            background: #fafafa;
+        }
+
+        .result-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        .result-doc-label {
+            font-weight: 700;
+            color: var(--primary);
+            word-break: break-word;
+        }
+
+        .result-count {
+            background: #e2e8f0;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        /* Clickable snippet card */
+        .snippet {
+            font-size: 14px;
+            line-height: 1.6;
+            color: #334155;
+            padding: 10px 12px;
+            background: white;
+            border: 1px solid transparent;
+            border-left: 3px solid var(--primary);
+            margin-top: 8px;
+            border-radius: 0 6px 6px 0;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+            cursor: pointer;
+            transition: background 0.15s, border-color 0.15s;
+        }
+
+        .snippet:hover {
+            background: #eff6ff;
+            border-color: #bfdbfe;
+            border-left-color: var(--primary-dark);
+        }
+
+        .snippet-hint {
+            display: block;
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        mark.highlight {
+            background-color: var(--highlight-bg);
+            color: #000;
+            font-weight: 700;
+            padding: 1px 4px;
+            border-radius: 4px;
+        }
+
+        mark.highlight.active-match {
+            background-color: var(--highlight-active);
+            color: #fff;
+        }
+
+        /* =========================================
+           DOCUMENT VIEWER MODAL
+           ========================================= */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.65);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            z-index: 1000;
+        }
+
+        .modal-content {
+            background: var(--card-bg);
+            width: 100%;
+            max-width: 860px;
+            max-height: 90vh;
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+        }
+
+        .modal-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            background: #f8fafc;
+        }
+
+        .modal-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--primary);
+            word-break: break-word;
+        }
+
+        .modal-close {
+            background: var(--danger);
+            color: white;
+            border: none;
+            padding: 6px 14px;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+
+        .modal-body {
+            padding: 20px;
+            overflow-y: auto;
+            font-size: 15px;
+            line-height: 1.75;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            color: #1e293b;
+        }
+
+        /* =========================================
+           MOBILE / TABLET RESPONSIVE STYLES
+           ========================================= */
+        @media (max-width: 600px) {
+            header {
+                padding: 14px 16px;
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            .user-info {
+                width: 100%;
+                justify-content: space-between;
+            }
+            .search-bar {
+                flex-direction: column;
+            }
+            .search-bar .btn {
+                width: 100%;
+            }
+            .upload-actions .btn {
+                width: 100%;
+            }
+            .card {
+                padding: 16px;
+            }
+            .login-card {
+                padding: 24px 18px;
+            }
+            .modal-body {
+                padding: 14px;
+                font-size: 14px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 1. LOGIN SCREEN -->
+    <div id="login-screen">
+        <div class="login-card">
+            <h1>Mukesh Search Engine</h1>
+            <p class="subtitle">Sign in to upload and search any files or folders</p>
+
+            <form id="login-form">
+                <div class="form-group">
+                    <label for="username">User ID</label>
+                    <input type="text" id="username" placeholder="Enter your User ID" required autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" placeholder="Enter your password" required>
+                </div>
+                <button type="submit" class="btn btn-full">Login</button>
+                <div id="login-error"></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 2. MAIN APPLICATION DASHBOARD -->
+    <div id="app-screen" class="hidden">
+        <header>
+            <div class="brand">Mukesh Search Engine</div>
+            <div class="user-info">
+                <span id="welcome-user">Welcome!</span>
+                <button class="btn btn-danger" id="logout-btn">Logout</button>
+            </div>
+        </header>
+
+        <div class="container">
+            <!-- Step 1: Upload Card (Single button + drag-and-drop) -->
+            <div class="card">
+                <h2>1. Upload Any Files or Folders</h2>
+                <div class="upload-box" id="drop-zone">
+                    <p><strong>Drag & drop any files or folders here</strong></p>
+                    <p style="font-size: 13px; color: #64748b; margin-top: 6px;">
+                        Unlimited uploads • Duplicates blocked • File names shown in results & viewer
+                    </p>
+                    <div class="upload-actions">
+                        <button type="button" class="btn" id="upload-btn">Upload Files</button>
+                    </div>
+                    <input type="file" id="file-input" multiple>
+                </div>
+                <div id="progress-wrap" class="progress-bar-wrap hidden">
+                    <div id="progress-fill" class="progress-bar-fill"></div>
+                </div>
+                <div id="status-msg">No documents indexed yet.</div>
+            </div>
+
+            <!-- Step 2: Search Card -->
+            <div class="card">
+                <h2>2. Search Inside Documents</h2>
+                <div class="search-bar">
+                    <input type="text" id="search-input" placeholder='Enter a word to search (e.g., "Priya" or "Section")...'>
+                    <button class="btn" id="search-btn">Search</button>
+                </div>
+            </div>
+
+            <!-- Step 3: Results Card -->
+            <div class="card" id="results-card">
+                <h2>3. Search Results</h2>
+                <div id="results-meta" class="results-meta">Upload files or folders and enter a word to start searching.</div>
+                <div id="results-container"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. DOCUMENT VIEWER MODAL -->
+    <div id="doc-modal" class="modal-overlay hidden">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div id="modal-title" class="modal-title">Document Viewer</div>
+                <button id="modal-close" class="modal-close">Close</button>
+            </div>
+            <div id="modal-body" class="modal-body"></div>
+        </div>
+    </div>
+
+    <!-- ===================================================
+         JAVASCRIPT LOGIC
+         =================================================== -->
+    <script>
+        /* Configure PDF.js worker script */
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+            'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        /* User credentials (demo/local use only) */
+        const USERS = [
+            { id: 'vaibhav', password: '123456789', name: 'Vaibhav', role: 'Admin' },
+            { id: 'mukesh',  password: '123456789',  name: 'Mukesh',  role: 'User1' },
+            { id: 'saroj',   password: '123456789',   name: 'Saroj',   role: 'User2' }
+        ];
+
+        /*
+          In-memory document store & duplicate-detection hash set.
+          Each item: { id, name, hash, text, lowerText }
+        */
+        let uploadedDocuments = [];
+        let uploadedFileHashes = new Set();
+        let nextDocId = 1;
+
+        /* DOM Element References */
+        const loginScreen = document.getElementById('login-screen');
+        const appScreen = document.getElementById('app-screen');
+        const loginForm = document.getElementById('login-form');
+        const loginError = document.getElementById('login-error');
+        const welcomeUser = document.getElementById('welcome-user');
+        const logoutBtn = document.getElementById('logout-btn');
+
+        const dropZone = document.getElementById('drop-zone');
+        const uploadBtn = document.getElementById('upload-btn');
+        const fileInput = document.getElementById('file-input');
+        const progressWrap = document.getElementById('progress-wrap');
+        const progressFill = document.getElementById('progress-fill');
+        const statusMsg = document.getElementById('status-msg');
+
+        const searchInput = document.getElementById('search-input');
+        const searchBtn = document.getElementById('search-btn');
+        const resultsMeta = document.getElementById('results-meta');
+        const resultsContainer = document.getElementById('results-container');
+
+        const docModal = document.getElementById('doc-modal');
+        const modalTitle = document.getElementById('modal-title');
+        const modalBody = document.getElementById('modal-body');
+        const modalClose = document.getElementById('modal-close');
+
+        /* ---------------------------------------------------
+           1. LOGIN & LOGOUT
+           --------------------------------------------------- */
+        loginForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            const enteredId = document.getElementById('username').value.trim().toLowerCase();
+            const enteredPassword = document.getElementById('password').value;
+
+            const matchedUser = USERS.find(
+                user => user.id === enteredId && user.password === enteredPassword
+            );
+
+            if (matchedUser) {
+                loginError.textContent = '';
+                welcomeUser.textContent = `${matchedUser.name} (${matchedUser.role})`;
+                loginScreen.classList.add('hidden');
+                appScreen.classList.remove('hidden');
+            } else {
+                loginError.textContent = 'Invalid User ID or Password. Please try again.';
+            }
+        });
+
+        logoutBtn.addEventListener('click', function () {
+            document.getElementById('password').value = '';
+            appScreen.classList.add('hidden');
+            loginScreen.classList.remove('hidden');
+        });
+
+        /* ---------------------------------------------------
+           2. DUPLICATE DETECTION (SHA-256 WITH FALLBACK)
+           --------------------------------------------------- */
+        async function getFileHash(file) {
+            if (window.crypto && window.crypto.subtle) {
+                const buffer = await file.arrayBuffer();
+                const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+                return Array.from(new Uint8Array(hashBuffer))
+                    .map(b => b.toString(16).padStart(2, '0'))
+                    .join('');
+            }
+            return `${file.webkitRelativePath || file.name}:${file.size}:${file.lastModified}`;
+        }
+
+        /* ---------------------------------------------------
+           3. SINGLE-BUTTON & DRAG-AND-DROP UPLOAD
+           --------------------------------------------------- */
+        uploadBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            fileInput.click();
+        });
+
+        dropZone.addEventListener('click', () => fileInput.click());
+
+        fileInput.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+            fileInput.value = '';
+        });
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.style.borderColor = '#2563eb';
+        });
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.style.borderColor = '#cbd5e1';
+        });
+        dropZone.addEventListener('drop', async (e) => {
+            e.preventDefault();
+            dropZone.style.borderColor = '#cbd5e1';
+
+            const items = e.dataTransfer.items;
+            if (items && items.length && typeof items[0].webkitGetAsEntry === 'function') {
+                const filesFromDrop = await collectFilesFromDataTransfer(items);
+                handleFiles(filesFromDrop);
+            } else {
+                handleFiles(e.dataTransfer.files);
+            }
+        });
+
+        async function collectFilesFromDataTransfer(items) {
+            const entries = [];
+            for (const item of items) {
+                const entry = item.webkitGetAsEntry();
+                if (entry) entries.push(entry);
+            }
+
+            const files = [];
+            async function traverse(entry) {
+                if (entry.isFile) {
+                    const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+                    files.push(file);
+                } else if (entry.isDirectory) {
+                    const reader = entry.createReader();
+                    let batch;
+                    do {
+                        batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+                        for (const child of batch) {
+                            await traverse(child);
+                        }
+                    } while (batch.length > 0);
+                }
+            }
+
+            for (const entry of entries) {
+                await traverse(entry);
+            }
+            return files;
+        }
+
+        async function handleFiles(fileList) {
+            const files = Array.from(fileList);
+            if (files.length === 0) return;
+
+            progressWrap.classList.remove('hidden');
+            progressFill.style.width = '0%';
+            statusMsg.textContent = `Processing ${files.length} file(s)...`;
+
+            let completed = 0;
+            let skipped = 0;
+            let duplicates = 0;
+
+            const BATCH_SIZE = 5;
+            for (let i = 0; i < files.length; i += BATCH_SIZE) {
+                const batch = files.slice(i, i + BATCH_SIZE);
+
+                await Promise.all(batch.map(async (file) => {
+                    try {
+                        const fileHash = await getFileHash(file);
+                        if (uploadedFileHashes.has(fileHash)) {
+                            duplicates++;
+                            return;
+                        }
+
+                        const extractedText = await extractTextFromAnyFile(file);
+                        if (!extractedText || !extractedText.trim()) {
+                            skipped++;
+                            return;
+                        }
+
+                        const displayName = file.webkitRelativePath || file.name;
+                        uploadedFileHashes.add(fileHash);
+                        uploadedDocuments.push({
+                            id: nextDocId++,
+                            name: displayName,
+                            hash: fileHash,
+                            text: extractedText,
+                            lowerText: extractedText.toLowerCase()
+                        });
+                    } catch (err) {
+                        console.error('Error reading a file:', err);
+                        skipped++;
+                    } finally {
+                        completed++;
+                        const pct = Math.round((completed / files.length) * 100);
+                        progressFill.style.width = `${pct}%`;
+                    }
+                }));
+            }
+
+            let message = `Ready! ${uploadedDocuments.length} document(s) indexed and searchable.`;
+            const notes = [];
+            if (duplicates > 0) notes.push(`${duplicates} duplicate(s) blocked`);
+            if (skipped > 0) notes.push(`${skipped} empty/unreadable file(s) skipped`);
+            if (notes.length > 0) message += ` (${notes.join(', ')}.)`;
+
+            statusMsg.textContent = message;
+            setTimeout(() => progressWrap.classList.add('hidden'), 1200);
+        }
+
+        async function extractTextFromAnyFile(file) {
+            const extension = (file.name.split('.').pop() || '').toLowerCase();
+
+            if (extension === 'pdf') {
+                return extractTextFromPDF(file);
+            }
+            if (extension === 'docx') {
+                return extractTextFromDOCX(file);
+            }
+
+            const rawText = await file.text();
+            const nullBytes = (rawText.match(/\u0000/g) || []).length;
+
+            if (nullBytes > rawText.length * 0.02) {
+                const buffer = await file.arrayBuffer();
+                const bytes = new Uint8Array(buffer);
+                let run = '';
+                const chunks = [];
+                for (let i = 0; i < bytes.length; i++) {
+                    const b = bytes[i];
+                    if ((b >= 32 && b <= 126) || b === 10 || b === 13 || b === 9) {
+                        run += String.fromCharCode(b);
+                    } else {
+                        if (run.length >= 4) chunks.push(run);
+                        run = '';
+                    }
+                }
+                if (run.length >= 4) chunks.push(run);
+                return chunks.join('\n');
+            }
+
+            return rawText;
+        }
+
+        async function extractTextFromPDF(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+            const pagePromises = [];
+            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                pagePromises.push(
+                    pdf.getPage(pageNum).then(async (page) => {
+                        const textContent = await page.getTextContent();
+                        return textContent.items.map(item => item.str).join(' ');
+                    })
+                );
+            }
+            const pagesText = await Promise.all(pagePromises);
+            return pagesText.join('\n\n');
+        }
+
+        async function extractTextFromDOCX(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const result = await mammoth.extractRawText({ arrayBuffer: arrayBuffer });
+            return result.value;
+        }
+
+        /* ---------------------------------------------------
+           4. FAST CASE-INSENSITIVE SEARCH & CLICK-TO-OPEN
+           --------------------------------------------------- */
+        searchBtn.addEventListener('click', performSearch);
+        searchInput.addEventListener('keyup', (e) => {
+            if (e.key === 'Enter') performSearch();
+        });
+
+        function performSearch() {
+            const query = searchInput.value.trim();
+            resultsContainer.innerHTML = '';
+
+            if (!query) {
+                resultsMeta.textContent = 'Please enter a word to search.';
+                return;
+            }
+            if (uploadedDocuments.length === 0) {
+                resultsMeta.textContent = 'Please upload files or a folder first.';
+                return;
+            }
+
+            const queryLower = query.toLowerCase();
+            const safeQuery = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const regex = new RegExp(safeQuery, 'gi');
+
+            let totalDocsMatched = 0;
+            let totalOccurrences = 0;
+
+            uploadedDocuments.forEach((doc) => {
+                if (!doc.lowerText.includes(queryLower)) return;
+
+                const matches = [...doc.text.matchAll(regex)];
+                if (matches.length === 0) return;
+
+                totalDocsMatched++;
+                totalOccurrences += matches.length;
+
+                const resultItem = document.createElement('div');
+                resultItem.className = 'result-item';
+
+                const header = document.createElement('div');
+                header.className = 'result-header';
+                header.innerHTML = `
+                    <span class="result-doc-label">${escapeHTML(doc.name)}</span>
+                    <span class="result-count">${matches.length} match${matches.length > 1 ? 'es' : ''}</span>
+                `;
+                resultItem.appendChild(header);
+
+                const maxSnippets = Math.min(matches.length, 10);
+                for (let i = 0; i < maxSnippets; i++) {
+                    const match = matches[i];
+                    const startIndex = match.index;
+                    const matchLength = match[0].length;
+
+                    const snippetStart = Math.max(0, startIndex - 55);
+                    const snippetEnd = Math.min(doc.text.length, startIndex + matchLength + 55);
+
+                    let rawSnippet = doc.text.substring(snippetStart, snippetEnd);
+                    if (snippetStart > 0) rawSnippet = '...' + rawSnippet;
+                    if (snippetEnd < doc.text.length) rawSnippet = rawSnippet + '...';
+
+                    const highlightedSnippet = escapeHTML(rawSnippet).replace(
+                        regex,
+                        (matchedText) => `<mark class="highlight">${matchedText}</mark>`
+                    );
+
+                    const snippetDiv = document.createElement('div');
+                    snippetDiv.className = 'snippet';
+                    snippetDiv.innerHTML = `
+                        ${highlightedSnippet}
+                        <span class="snippet-hint">Click to open ${escapeHTML(doc.name)} at this match</span>
+                    `;
+
+                    snippetDiv.addEventListener('click', () => {
+                        openDocumentModal(doc, query, i);
+                    });
+
+                    resultItem.appendChild(snippetDiv);
+                }
+
+                if (matches.length > 10) {
+                    const moreNote = document.createElement('div');
+                    moreNote.style.cssText = 'font-size: 12px; color: #64748b; margin-top: 8px;';
+                    moreNote.textContent = `+ ${matches.length - 10} more match(es) inside ${doc.name}. Click any snippet above to view all.`;
+                    resultItem.appendChild(moreNote);
+                }
+
+                resultsContainer.appendChild(resultItem);
+            });
+
+            if (totalOccurrences === 0) {
+                resultsMeta.textContent = `No results found for "${query}".`;
+            } else {
+                resultsMeta.textContent =
+                    `Found ${totalOccurrences} match(es) for "${query}" across ${totalDocsMatched} document(s).`;
+            }
+        }
+
+        /* ---------------------------------------------------
+           5. DOCUMENT VIEWER MODAL
+           --------------------------------------------------- */
+        function openDocumentModal(doc, query, matchIndex) {
+            modalTitle.textContent = doc.name;
+
+            const safeQuery = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const regex = new RegExp(safeQuery, 'gi');
+
+            let currentIdx = 0;
+            const highlightedFullText = escapeHTML(doc.text).replace(regex, (matchedText) => {
+                const isTarget = currentIdx === matchIndex;
+                currentIdx++;
+                return isTarget
+                    ? `<mark id="target-match" class="highlight active-match">${matchedText}</mark>`
+                    : `<mark class="highlight">${matchedText}</mark>`;
+            });
+
+            modalBody.innerHTML = highlightedFullText;
+            docModal.classList.remove('hidden');
+
+            setTimeout(() => {
+                const target = document.getElementById('target-match');
+                if (target) {
+                    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                } else {
+                    modalBody.scrollTop = 0;
+                }
+            }, 50);
+        }
+
+        modalClose.addEventListener('click', () => {
+            docModal.classList.add('hidden');
+            modalBody.innerHTML = '';
+        });
+
+        docModal.addEventListener('click', (e) => {
+            if (e.target === docModal) {
+                docModal.classList.add('hidden');
+                modalBody.innerHTML = '';
+            }
+        });
+
+        /* Safe HTML escaping */
+        function escapeHTML(str) {
+    return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+    </script>
+</body>
+</html>
