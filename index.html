@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Mukesh Search Engine - High-Scale Document Search</title>
+    <title>Mukesh Search Engine - Cloud Synced</title>
 
     <!-- External Libraries (CDN) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -24,6 +24,7 @@
             --highlight-active: #fb923c;
             --border-color: #e2e8f0;
             --danger: #ef4444;
+            --success: #16a34a;
         }
 
         * {
@@ -124,16 +125,6 @@
             text-align: center;
             min-height: 18px;
         }
-
-        .demo-accounts {
-            margin-top: 24px;
-            padding-top: 16px;
-            border-top: 1px solid var(--border-color);
-            font-size: 13px;
-            color: var(--text-muted);
-        }
-
-        .demo-accounts ul { margin-top: 8px; padding-left: 18px; line-height: 1.6; }
 
         /* DASHBOARD */
         header {
@@ -303,7 +294,7 @@
 
         mark.highlight.active-match { background-color: var(--highlight-active); color: #fff; }
 
-        /* MODAL */
+        /* DOCUMENT VIEWER MODAL */
         .modal-overlay {
             position: fixed;
             inset: 0;
@@ -359,12 +350,41 @@
             word-wrap: break-word;
         }
 
+        /* TOAST NOTIFICATION */
+        #toast-notification {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #1e293b;
+            color: #fff;
+            padding: 12px 18px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+            z-index: 2000;
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(10px);
+            transition: opacity 0.25s ease, transform 0.25s ease;
+            max-width: 340px;
+        }
+
+        #toast-notification.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        #toast-notification.success { background: var(--success); }
+        #toast-notification.error { background: var(--danger); }
+
         @media (max-width: 600px) {
             header { padding: 14px 16px; flex-direction: column; align-items: flex-start; }
             .user-info { width: 100%; justify-content: space-between; }
             .search-bar { flex-direction: column; }
             .search-bar .btn, .upload-actions .btn { width: 100%; }
             .card { padding: 16px; }
+            #toast-notification { left: 16px; right: 16px; max-width: none; }
         }
     </style>
 </head>
@@ -374,29 +394,20 @@
     <div id="login-screen">
         <div class="login-card">
             <h1>Mukesh Search Engine</h1>
-            <p class="subtitle">Zero-RAM streaming search + Realtime DB cross-device sync</p>
+            <p class="subtitle">Sign in with your Firebase Email & Password</p>
 
             <form id="login-form">
                 <div class="form-group">
-                    <label for="username">User ID</label>
-                    <input type="text" id="username" placeholder="Enter your User ID" required autocomplete="off">
+                    <label for="username">Email</label>
+                    <input type="email" id="username" placeholder="Enter your email" required autocomplete="username">
                 </div>
                 <div class="form-group">
                     <label for="password">Password</label>
-                    <input type="password" id="password" placeholder="Enter your password" required>
+                    <input type="password" id="password" placeholder="Enter your password" required autocomplete="current-password">
                 </div>
-                <button type="submit" class="btn btn-full">Login</button>
+                <button type="submit" id="login-submit-btn" class="btn btn-full">Login</button>
                 <div id="login-error"></div>
             </form>
-
-            <div class="demo-accounts">
-                <strong>Available Demo Login IDs:</strong>
-                <ul>
-                    <li><code>vaibhav</code> / <code>vaibhav123</code> (Admin)</li>
-                    <li><code>mukesh</code> / <code>mukesh123</code> (Editor)</li>
-                    <li><code>saroj</code> / <code>saroj123</code> (Viewer)</li>
-                </ul>
-            </div>
         </div>
     </div>
 
@@ -405,7 +416,7 @@
         <header>
             <div class="brand-wrap">
                 <div class="brand">Mukesh Search Engine</div>
-                <span id="sync-badge" class="sync-badge">Realtime DB Sync</span>
+                <span id="sync-badge" class="sync-badge">Firebase Auth + RTDB</span>
             </div>
             <div class="user-info">
                 <span id="welcome-user">Welcome!</span>
@@ -461,24 +472,40 @@
         </div>
     </div>
 
-    <script>
+    <!-- 4. TOAST NOTIFICATION -->
+    <div id="toast-notification"></div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+        import {
+            getAuth,
+            signInWithEmailAndPassword,
+            signOut,
+            onAuthStateChanged
+        } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
         /* ===================================================
-           CONFIGURATION
+           FIREBASE CONFIGURATION (YOUR PROJECT)
            =================================================== */
+        const firebaseConfig = {
+            apiKey: "AIzaSyCP8tPTXBZ70AtwthIo7NEM5zWPK2KM1zA",
+            authDomain: "documentsearch-3f482.firebaseapp.com",
+            databaseURL: "https://documentsearch-3f482-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "documentsearch-3f482",
+            storageBucket: "documentsearch-3f482.firebasestorage.app",
+            messagingSenderId: "385797147542",
+            appId: "1:385797147542:web:578935dfb5ec1522012bb7",
+            measurementId: "G-L4H13PF9QH"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const RTDB_URL = firebaseConfig.databaseURL;
+
         pdfjsLib.GlobalWorkerOptions.workerSrc =
             'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
-        // Your Firebase Realtime Database REST endpoint
-        const RTDB_URL = 'https://documentsearch-3f482-default-rtdb.firebaseio.com';
         const MAX_CLOUD_TEXT_CHARS = 900000;
-
-        // Demo login accounts (replace with Firebase Auth before public production use)
-        const USERS = [
-            { id: 'vaibhav', password: 'vaibhav123', name: 'Vaibhav', role: 'Admin' },
-            { id: 'mukesh',  password: 'mukesh123',  name: 'Mukesh',  role: 'Editor' },
-            { id: 'saroj',   password: 'saroj123',   name: 'Saroj',   role: 'Viewer' }
-        ];
-
         const DB_NAME = 'MukeshSearchEngineDB_v2';
         const DB_VERSION = 1;
         const STORE_NAME = 'documents';
@@ -486,6 +513,7 @@
         let currentUserId = null;
         let dbInstance = null;
         let totalDocCount = 0;
+        let toastTimer = null;
 
         const MAX_MATCHED_DOCS_DISPLAYED = 100;
         const MAX_SNIPPETS_PER_DOC = 5;
@@ -495,6 +523,7 @@
         const appScreen = document.getElementById('app-screen');
         const loginForm = document.getElementById('login-form');
         const loginError = document.getElementById('login-error');
+        const loginSubmitBtn = document.getElementById('login-submit-btn');
         const welcomeUser = document.getElementById('welcome-user');
         const syncNowBtn = document.getElementById('sync-now-btn');
         const clearDbBtn = document.getElementById('clear-db-btn');
@@ -516,6 +545,31 @@
         const modalTitle = document.getElementById('modal-title');
         const modalBody = document.getElementById('modal-body');
         const modalClose = document.getElementById('modal-close');
+
+        /* ---------------------------------------------------
+           0. TOAST NOTIFICATION
+           --------------------------------------------------- */
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast-notification');
+            if (!toast) return;
+            toast.textContent = message;
+            toast.className = `show ${type}`;
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.className = '';
+            }, 3500);
+        }
+
+        async function getAuthRtdbUrl(path, extraParams = {}) {
+            if (!auth.currentUser) throw new Error('Not signed in');
+            const token = await auth.currentUser.getIdToken();
+            const params = new URLSearchParams({ auth: token, ...extraParams });
+            return `${RTDB_URL}${path}?${params.toString()}`;
+        }
+
+        function getLastSyncKey(uid) {
+            return `mse_lastSyncedAt_${uid}`;
+        }
 
         /* ---------------------------------------------------
            1. INDEXEDDB STORAGE (ZERO-RAM STREAMING DESIGN)
@@ -574,6 +628,7 @@
         }
 
         async function refreshDocCount() {
+            if (!currentUserId) return 0;
             const db = await openDatabase();
             return new Promise((resolve) => {
                 const tx = db.transaction(STORE_NAME, 'readonly');
@@ -582,8 +637,8 @@
                 req.onsuccess = () => {
                     totalDocCount = req.result || 0;
                     statusMsg.textContent = totalDocCount > 0
-                        ? `Ready! ${totalDocCount.toLocaleString('en-IN')} document(s) indexed for ${currentUserId}.`
-                        : `No documents indexed yet for ${currentUserId}.`;
+                        ? `Ready! ${totalDocCount.toLocaleString('en-IN')} document(s) indexed.`
+                        : `No documents indexed yet. Upload files or click Sync Cloud.`;
                     resolve(totalDocCount);
                 };
                 req.onerror = () => resolve(0);
@@ -601,7 +656,7 @@
         }
 
         async function clearUserLibrary() {
-            if (!confirm(`Delete ALL saved documents for "${currentUserId}" from this device and cloud?`)) return;
+            if (!confirm('Delete ALL saved documents for this account from this device and Firebase?')) return;
 
             const db = await openDatabase();
             await new Promise((resolve, reject) => {
@@ -619,14 +674,15 @@
                 tx.onerror = () => reject(tx.error);
             });
 
-            if (RTDB_URL) {
-                try {
-                    await fetch(`${RTDB_URL}/users/${encodeURIComponent(currentUserId)}/docs.json`, {
-                        method: 'DELETE'
-                    });
-                } catch (err) {
-                    console.error('Failed to clear cloud docs:', err);
-                }
+            localStorage.removeItem(getLastSyncKey(currentUserId));
+
+            try {
+                const deleteUrl = await getAuthRtdbUrl(`/users/${encodeURIComponent(currentUserId)}/docs.json`);
+                await fetch(deleteUrl, { method: 'DELETE' });
+                showToast('Library cleared on device & cloud.', 'success');
+            } catch (err) {
+                console.error('Failed to clear cloud docs:', err);
+                showToast('Cleared locally, but cloud delete failed.', 'error');
             }
 
             resultsContainer.innerHTML = '';
@@ -635,21 +691,23 @@
         }
 
         /* ---------------------------------------------------
-           2. FIREBASE REALTIME DATABASE SYNC
+           2. FIREBASE REALTIME DB SYNC (INCREMENTAL + TOKEN)
            --------------------------------------------------- */
         async function syncBatchToCloud(docs) {
-            if (!RTDB_URL || docs.length === 0) return;
+            if (docs.length === 0 || !auth.currentUser) return;
 
+            const now = Date.now();
             const updates = {};
             for (const doc of docs) {
                 updates[`users/${doc.owner}/docs/${doc.hash}`] = {
                     name: doc.name,
                     text: doc.text.slice(0, MAX_CLOUD_TEXT_CHARS),
-                    updatedAt: Date.now()
+                    updatedAt: now
                 };
             }
 
-            const res = await fetch(`${RTDB_URL}/.json`, {
+            const patchUrl = await getAuthRtdbUrl('/.json');
+            const res = await fetch(patchUrl, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(updates)
@@ -661,11 +719,23 @@
         }
 
         async function pullFromRealtimeDB() {
-            if (!RTDB_URL || !currentUserId) return;
+            if (!auth.currentUser || !currentUserId) return;
 
-            statusMsg.textContent = `Syncing ${currentUserId}'s library from Realtime DB...`;
+            showToast('Syncing with cloud...', 'info');
+            statusMsg.textContent = 'Syncing library from Firebase Realtime DB...';
+
             try {
-                const res = await fetch(`${RTDB_URL}/users/${encodeURIComponent(currentUserId)}/docs.json`);
+                const lastSync = Number(localStorage.getItem(getLastSyncKey(currentUserId)) || 0);
+                const queryParams = lastSync > 0
+                    ? { orderBy: '"updatedAt"', startAt: String(lastSync + 1) }
+                    : {};
+
+                const getUrl = await getAuthRtdbUrl(
+                    `/users/${encodeURIComponent(currentUserId)}/docs.json`,
+                    queryParams
+                );
+
+                const res = await fetch(getUrl);
                 if (!res.ok) {
                     throw new Error(`Realtime DB read failed (${res.status})`);
                 }
@@ -673,12 +743,18 @@
                 const data = await res.json();
                 if (!data || typeof data !== 'object') {
                     await refreshDocCount();
+                    showToast('Cloud synced! Already up to date.', 'success');
                     return;
                 }
 
+                let maxUpdatedAt = lastSync;
                 const pending = [];
+
                 for (const [hash, entry] of Object.entries(data)) {
                     if (!entry || typeof entry.text !== 'string') continue;
+                    if (entry.updatedAt && entry.updatedAt > maxUpdatedAt) {
+                        maxUpdatedAt = entry.updatedAt;
+                    }
                     if (!(await hashExistsInDB(currentUserId, hash))) {
                         pending.push({
                             hash,
@@ -694,53 +770,66 @@
                     await saveBatchToDB(pending.slice(i, i + BATCH));
                 }
 
+                if (maxUpdatedAt > lastSync) {
+                    localStorage.setItem(getLastSyncKey(currentUserId), String(maxUpdatedAt));
+                }
+
                 await refreshDocCount();
                 if (pending.length > 0) {
-                    statusMsg.textContent += ` | Pulled ${pending.length.toLocaleString('en-IN')} new doc(s) from cloud.`;
+                    showToast(`Cloud synced! Pulled ${pending.length.toLocaleString('en-IN')} new file(s).`, 'success');
+                    statusMsg.textContent += ` | Pulled ${pending.length.toLocaleString('en-IN')} new doc(s).`;
+                } else {
+                    showToast('Cloud synced! Already up to date.', 'success');
                 }
             } catch (err) {
                 console.error('Cloud sync pull failed:', err);
                 await refreshDocCount();
+                showToast('Cloud sync failed. Using local cache.', 'error');
                 statusMsg.textContent += ' | Cloud sync unavailable (using local cache).';
             }
         }
+
         /* ---------------------------------------------------
-           3. LOGIN & LOGOUT
+           3. FIREBASE AUTH LOGIN / LOGOUT / SESSION
            --------------------------------------------------- */
         loginForm.addEventListener('submit', async function (event) {
             event.preventDefault();
-            const enteredId = document.getElementById('username').value.trim().toLowerCase();
-            const enteredPassword = document.getElementById('password').value;
+            const email = document.getElementById('username').value.trim();
+            const password = document.getElementById('password').value;
 
-            const matchedUser = USERS.find(
-                user => user.id === enteredId && user.password === enteredPassword
-            );
-
-            if (!matchedUser) {
-                loginError.textContent = 'Invalid User ID or Password. Please try again.';
-                return;
-            }
-
-            currentUserId = matchedUser.id;
             loginError.textContent = '';
-            welcomeUser.textContent = `${matchedUser.name} (${matchedUser.role})`;
+            loginSubmitBtn.disabled = true;
+            loginSubmitBtn.textContent = 'Signing in...';
 
-            loginScreen.classList.add('hidden');
-            appScreen.classList.remove('hidden');
-
-            await refreshDocCount();
-            await pullFromRealtimeDB();
+            try {
+                await signInWithEmailAndPassword(auth, email, password);
+            } catch (err) {
+                loginError.textContent = err.message || 'Invalid email or password.';
+            } finally {
+                loginSubmitBtn.disabled = false;
+                loginSubmitBtn.textContent = 'Login';
+            }
         });
 
         syncNowBtn.addEventListener('click', pullFromRealtimeDB);
         clearDbBtn.addEventListener('click', clearUserLibrary);
+        logoutBtn.addEventListener('click', () => signOut(auth));
 
-        logoutBtn.addEventListener('click', function () {
-            document.getElementById('password').value = '';
-            resultsContainer.innerHTML = '';
-            currentUserId = null;
-            appScreen.classList.add('hidden');
-            loginScreen.classList.remove('hidden');
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                currentUserId = user.uid;
+                welcomeUser.textContent = user.email || user.uid;
+                loginScreen.classList.add('hidden');
+                appScreen.classList.remove('hidden');
+                await refreshDocCount();
+                await pullFromRealtimeDB();
+            } else {
+                currentUserId = null;
+                resultsContainer.innerHTML = '';
+                document.getElementById('password').value = '';
+                appScreen.classList.add('hidden');
+                loginScreen.classList.remove('hidden');
+            }
         });
 
         /* ---------------------------------------------------
@@ -882,6 +971,13 @@
             await refreshDocCount();
             statusMsg.textContent += ` | Added: ${added.toLocaleString('en-IN')}, Duplicates: ${duplicates.toLocaleString('en-IN')}, Skipped: ${skipped.toLocaleString('en-IN')} (${secs}s)` +
                 (cloudErrors ? ` | Cloud pending: ${cloudErrors}` : '');
+
+            if (cloudErrors > 0) {
+                showToast(`Saved locally, but ${cloudErrors} file(s) failed cloud sync.`, 'error');
+            } else if (added > 0) {
+                showToast(`Uploaded & synced ${added.toLocaleString('en-IN')} file(s) to cloud!`, 'success');
+            }
+
             setTimeout(() => progressWrap.classList.add('hidden'), 1500);
         }
 
