@@ -129,6 +129,16 @@
             width: 100%;
         }
 
+        .btn-muted {
+            background: #475569;
+            padding: 8px 14px;
+            font-size: 13px;
+        }
+
+        .btn-muted:hover {
+            background: #334155;
+        }
+
         .btn-danger {
             background: var(--danger);
             padding: 8px 16px;
@@ -184,7 +194,7 @@
         .user-info {
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 10px;
             font-size: 14px;
             flex-wrap: wrap;
         }
@@ -488,6 +498,7 @@
                 <button type="submit" class="btn btn-full">Login</button>
                 <div id="login-error"></div>
             </form>
+
         </div>
     </div>
 
@@ -497,18 +508,19 @@
             <div class="brand">Mukesh Search Engine</div>
             <div class="user-info">
                 <span id="welcome-user">Welcome!</span>
+                <button class="btn btn-muted" id="clear-db-btn" title="Delete all permanently stored documents">Clear Saved Library</button>
                 <button class="btn btn-danger" id="logout-btn">Logout</button>
             </div>
         </header>
 
         <div class="container">
-            <!-- Step 1: Upload Card (Single button + drag-and-drop) -->
+            <!-- Step 1: Upload Card -->
             <div class="card">
                 <h2>1. Upload Any Files or Folders</h2>
                 <div class="upload-box" id="drop-zone">
                     <p><strong>Drag & drop any files or folders here</strong></p>
                     <p style="font-size: 13px; color: #64748b; margin-top: 6px;">
-                        Unlimited uploads • Duplicates blocked • File names shown in results & viewer
+                        Saved permanently in IndexedDB • Duplicates blocked • File names shown in results & viewer
                     </p>
                     <div class="upload-actions">
                         <button type="button" class="btn" id="upload-btn">Upload Files</button>
@@ -518,7 +530,7 @@
                 <div id="progress-wrap" class="progress-bar-wrap hidden">
                     <div id="progress-fill" class="progress-bar-fill"></div>
                 </div>
-                <div id="status-msg">No documents indexed yet.</div>
+                <div id="status-msg">Loading saved library...</div>
             </div>
 
             <!-- Step 2: Search Card -->
@@ -565,13 +577,19 @@
             { id: 'saroj',   password: '123456789',   name: 'Saroj',   role: 'User2' }
         ];
 
+        /* IndexedDB configuration for permanent local storage */
+        const DB_NAME = 'MukeshSearchEngineDB';
+        const DB_VERSION = 1;
+        const STORE_NAME = 'documents';
+
         /*
-          In-memory document store & duplicate-detection hash set.
+          In-memory cache synced with IndexedDB.
           Each item: { id, name, hash, text, lowerText }
         */
         let uploadedDocuments = [];
         let uploadedFileHashes = new Set();
         let nextDocId = 1;
+        let dbInstance = null;
 
         /* DOM Element References */
         const loginScreen = document.getElementById('login-screen');
@@ -579,6 +597,7 @@
         const loginForm = document.getElementById('login-form');
         const loginError = document.getElementById('login-error');
         const welcomeUser = document.getElementById('welcome-user');
+        const clearDbBtn = document.getElementById('clear-db-btn');
         const logoutBtn = document.getElementById('logout-btn');
 
         const dropZone = document.getElementById('drop-zone');
@@ -599,9 +618,95 @@
         const modalClose = document.getElementById('modal-close');
 
         /* ---------------------------------------------------
+           0. INDEXEDDB PERSISTENCE HELPERS
+           --------------------------------------------------- */
+        function openDatabase() {
+            return new Promise((resolve, reject) => {
+                if (dbInstance) return resolve(dbInstance);
+                const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+                request.onupgradeneeded = (event) => {
+                    const db = event.target.result;
+                    if (!db.objectStoreNames.contains(STORE_NAME)) {
+                        const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+                        store.createIndex('hash', 'hash', { unique: false });
+                    }
+                };
+
+                request.onsuccess = (event) => {
+                    dbInstance = event.target.result;
+                    resolve(dbInstance);
+                };
+
+                request.onerror = () => reject(request.error);
+            });
+        }
+
+        async function saveDocumentToDB(doc) {
+            const db = await openDatabase();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(STORE_NAME, 'readwrite');
+                const store = tx.objectStore(STORE_NAME);
+                store.put(doc);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            });
+        }
+
+        async function loadPersistedDocuments() {
+            try {
+                const db = await openDatabase();
+                const docs = await new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_NAME, 'readonly');
+                    const store = tx.objectStore(STORE_NAME);
+                    const req = store.getAll();
+                    req.onsuccess = () => resolve(req.result || []);
+                    req.onerror = () => reject(req.error);
+                });
+
+                docs.sort((a, b) => a.id - b.id);
+                uploadedDocuments = docs;
+                uploadedFileHashes = new Set(docs.map(d => d.hash).filter(Boolean));
+                nextDocId = docs.reduce((max, d) => Math.max(max, d.id), 0) + 1;
+
+                statusMsg.textContent = uploadedDocuments.length
+                    ? `Ready! ${uploadedDocuments.length} saved document(s) loaded permanently.`
+                    : 'No documents indexed yet.';
+            } catch (err) {
+                console.error('IndexedDB load error:', err);
+                statusMsg.textContent = 'Persistent storage unavailable; using session memory.';
+            }
+        }
+
+        async function clearPersistedLibrary() {
+            const confirmed = confirm('Delete ALL permanently saved documents from this browser?');
+            if (!confirmed) return;
+
+            try {
+                const db = await openDatabase();
+                await new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    tx.objectStore(STORE_NAME).clear();
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error);
+                });
+
+                uploadedDocuments = [];
+                uploadedFileHashes.clear();
+                nextDocId = 1;
+                resultsContainer.innerHTML = '';
+                resultsMeta.textContent = 'Library cleared. Upload files or folders to start again.';
+                statusMsg.textContent = 'No documents indexed yet.';
+            } catch (err) {
+                console.error('Failed to clear library:', err);
+                alert('Could not clear saved library.');
+            }
+        }
+
+        /* ---------------------------------------------------
            1. LOGIN & LOGOUT
            --------------------------------------------------- */
-        loginForm.addEventListener('submit', function (event) {
+        loginForm.addEventListener('submit', async function (event) {
             event.preventDefault();
             const enteredId = document.getElementById('username').value.trim().toLowerCase();
             const enteredPassword = document.getElementById('password').value;
@@ -615,10 +720,13 @@
                 welcomeUser.textContent = `${matchedUser.name} (${matchedUser.role})`;
                 loginScreen.classList.add('hidden');
                 appScreen.classList.remove('hidden');
+                await loadPersistedDocuments();
             } else {
                 loginError.textContent = 'Invalid User ID or Password. Please try again.';
             }
         });
+
+        clearDbBtn.addEventListener('click', clearPersistedLibrary);
 
         logoutBtn.addEventListener('click', function () {
             document.getElementById('password').value = '';
@@ -735,17 +843,19 @@
                             return;
                         }
 
-                        const displayName = file.webkitRelativePath || file.name;
-                        uploadedFileHashes.add(fileHash);
-                        uploadedDocuments.push({
+                        const doc = {
                             id: nextDocId++,
-                            name: displayName,
+                            name: file.webkitRelativePath || file.name,
                             hash: fileHash,
                             text: extractedText,
                             lowerText: extractedText.toLowerCase()
-                        });
+                        };
+
+                        await saveDocumentToDB(doc);
+                        uploadedFileHashes.add(fileHash);
+                        uploadedDocuments.push(doc);
                     } catch (err) {
-                        console.error('Error reading a file:', err);
+                        console.error('Error reading or saving a file:', err);
                         skipped++;
                     } finally {
                         completed++;
@@ -755,7 +865,7 @@
                 }));
             }
 
-            let message = `Ready! ${uploadedDocuments.length} document(s) indexed and searchable.`;
+            let message = `Ready! ${uploadedDocuments.length} saved document(s) indexed and searchable.`;
             const notes = [];
             if (duplicates > 0) notes.push(`${duplicates} duplicate(s) blocked`);
             if (skipped > 0) notes.push(`${skipped} empty/unreadable file(s) skipped`);
