@@ -233,6 +233,11 @@
         }
 
         .search-bar input:focus { border-color: var(--primary); }
+        .search-hint {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 8px;
+        }
 
         .results-meta {
             font-size: 14px;
@@ -488,9 +493,10 @@
             <div class="card">
                 <h2>2. Search Inside Documents</h2>
                 <div class="search-bar">
-                    <input type="text" id="search-input" placeholder='Enter a word to search (e.g., "Priya" or "Section")...'>
+                    <input type="text" id="search-input" placeholder='Enter word(s) — use commas to require ALL (e.g., "Priya, Section")...'>
                     <button class="btn" id="search-btn">Search</button>
                 </div>
+                <p class="search-hint">Tip: Separate multiple words or phrases with commas (<code>,</code>) to return only files containing every one of them.</p>
             </div>
 
             <div class="card" id="results-card">
@@ -559,7 +565,7 @@
         /* Pagination state for full search results */
         const RESULTS_PER_PAGE = 25;
         const MAX_SNIPPETS_PER_DOC = 5;
-        let lastSearchQuery = '';
+        let lastSearchTerms = [];
         let lastSearchMatches = []; // Array of { key, name, matchCount, snippets }
         let lastSearchOccurrences = 0;
         let lastSearchElapsedSec = '0.00';
@@ -840,6 +846,7 @@
                 paginationBar.classList.add('hidden');
                 paginationBar.innerHTML = '';
                 lastSearchMatches = [];
+                lastSearchTerms = [];
                 document.getElementById('password').value = '';
                 appScreen.classList.add('hidden');
                 loginScreen.classList.remove('hidden');
@@ -1042,24 +1049,42 @@
         }
 
         /* ---------------------------------------------------
-           5. ZERO-RAM STREAMING SEARCH + PAGINATION
+           5. ZERO-RAM STREAMING SEARCH (COMMA AND) + PAGINATION
            --------------------------------------------------- */
+        function parseSearchTerms(rawQuery) {
+            return rawQuery
+                .split(',')
+                .map(term => term.trim())
+                .filter(Boolean);
+        }
+
+        function buildCombinedHighlightRegex(terms) {
+            // Longest-first avoids partial overlap issues when highlighting phrases
+            const escaped = [...terms]
+                .sort((a, b) => b.length - a.length)
+                .map(term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+            return new RegExp(`(${escaped.join('|')})`, 'gi');
+        }
+
         searchBtn.addEventListener('click', performStreamingSearch);
         searchInput.addEventListener('keyup', (e) => {
             if (e.key === 'Enter') performStreamingSearch();
         });
 
         async function performStreamingSearch() {
-            const query = searchInput.value.trim();
+            const rawQuery = searchInput.value;
+            const terms = parseSearchTerms(rawQuery);
+
             resultsContainer.innerHTML = '';
             paginationBar.classList.add('hidden');
             paginationBar.innerHTML = '';
             lastSearchMatches = [];
+            lastSearchTerms = [];
             lastSearchOccurrences = 0;
             currentPage = 1;
 
-            if (!query) {
-                resultsMeta.textContent = 'Please enter a word to search.';
+            if (terms.length === 0) {
+                resultsMeta.textContent = 'Please enter one or more words or phrases to search.';
                 return;
             }
             if (totalDocCount === 0) {
@@ -1068,11 +1093,10 @@
             }
 
             const startTime = performance.now();
-            const queryLower = query.toLowerCase();
-            const safeQuery = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const regex = new RegExp(safeQuery, 'gi');
+            const lowerTerms = terms.map(t => t.toLowerCase());
+            const combinedRegex = buildCombinedHighlightRegex(terms);
 
-            resultsMeta.textContent = `Scanning ${totalDocCount.toLocaleString('en-IN')} document(s)...`;
+            resultsMeta.textContent = `Scanning ${totalDocCount.toLocaleString('en-IN')} document(s) for ALL terms...`;
 
             let scanned = 0;
 
@@ -1092,11 +1116,16 @@
                     const doc = cursor.value;
                     scanned++;
 
-                    if (doc.text && doc.text.toLowerCase().includes(queryLower)) {
-                        regex.lastIndex = 0;
-                        const matches = [...doc.text.matchAll(regex)];
-                        if (matches.length > 0) {
-                            lastSearchOccurrences += matches.length;
+                    if (doc.text) {
+                        const lowerText = doc.text.toLowerCase();
+                        // Require EVERY comma-separated word or phrase to appear in the same document
+                        const hasAllTerms = lowerTerms.every(term => lowerText.includes(term));
+
+                        if (hasAllTerms) {
+                            combinedRegex.lastIndex = 0;
+                            const matches = [...doc.text.matchAll(combinedRegex)];
+                            const totalMatches = matches.length || lowerTerms.length;
+                            lastSearchOccurrences += totalMatches;
 
                             const snippets = [];
                             const snippetLimit = Math.min(matches.length, MAX_SNIPPETS_PER_DOC);
@@ -1113,7 +1142,7 @@
                             lastSearchMatches.push({
                                 key: doc.key,
                                 name: doc.name,
-                                matchCount: matches.length,
+                                matchCount: totalMatches,
                                 snippets
                             });
                         }
@@ -1125,11 +1154,12 @@
                 req.onerror = () => reject(req.error);
             });
 
-            lastSearchQuery = query;
+            lastSearchTerms = terms;
             lastSearchElapsedSec = ((performance.now() - startTime) / 1000).toFixed(2);
 
             if (lastSearchMatches.length === 0) {
-                resultsMeta.textContent = `No results found for "${query}" (scanned ${scanned.toLocaleString('en-IN')} docs in ${lastSearchElapsedSec}s).`;
+                const label = terms.map(t => `"${t}"`).join(' AND ');
+                resultsMeta.textContent = `No documents contain ALL of ${label} (scanned ${scanned.toLocaleString('en-IN')} docs in ${lastSearchElapsedSec}s).`;
                 return;
             }
 
@@ -1145,13 +1175,13 @@
             const endIdx = Math.min(totalDocs, startIdx + RESULTS_PER_PAGE);
             const pageDocs = lastSearchMatches.slice(startIdx, endIdx);
 
+            const termsLabel = lastSearchTerms.map(t => `"${t}"`).join(' AND ');
             resultsMeta.textContent =
                 `Found ${lastSearchOccurrences.toLocaleString('en-IN')} match(es) across ` +
-                `${totalDocs.toLocaleString('en-IN')} document(s) in ${lastSearchElapsedSec}s ` +
+                `${totalDocs.toLocaleString('en-IN')} document(s) containing ${termsLabel} in ${lastSearchElapsedSec}s ` +
                 `• Showing ${startIdx + 1}–${endIdx} (Page ${currentPage} of ${totalPages})`;
 
-            const safeQuery = lastSearchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const highlightRegex = new RegExp(safeQuery, 'gi');
+            const highlightRegex = buildCombinedHighlightRegex(lastSearchTerms);
 
             resultsContainer.innerHTML = '';
             for (const docMeta of pageDocs) {
@@ -1179,7 +1209,7 @@
                         ${highlighted}
                         <span class="snippet-hint">Click to open ${escapeHTML(docMeta.name)} at this match</span>
                     `;
-                    snippetDiv.addEventListener('click', () => openDocumentModal(docMeta.key, lastSearchQuery, snip.matchIndex));
+                    snippetDiv.addEventListener('click', () => openDocumentModal(docMeta.key, snip.matchIndex));
                     resultItem.appendChild(snippetDiv);
                 }
 
@@ -1247,22 +1277,26 @@
         /* ---------------------------------------------------
            6. ON-DEMAND DOCUMENT VIEWER MODAL
            --------------------------------------------------- */
-        async function openDocumentModal(key, query, matchIndex) {
+        async function openDocumentModal(key, matchIndex) {
             const doc = await getDocumentByKey(key);
             if (!doc) return;
 
             modalTitle.textContent = doc.name;
-            const safeQuery = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const regex = new RegExp(safeQuery, 'gi');
+            const regex = lastSearchTerms.length > 0
+                ? buildCombinedHighlightRegex(lastSearchTerms)
+                : null;
 
             let currentIdx = 0;
-            const highlightedFullText = escapeHTML(doc.text).replace(regex, (matchedText) => {
-                const isTarget = currentIdx === matchIndex;
-                currentIdx++;
-                return isTarget
-                    ? `<mark id="target-match" class="highlight active-match">${matchedText}</mark>`
-                    : `<mark class="highlight">${matchedText}</mark>`;
-            });
+            const escapedText = escapeHTML(doc.text);
+            const highlightedFullText = regex
+                ? escapedText.replace(regex, (matchedText) => {
+                    const isTarget = currentIdx === matchIndex;
+                    currentIdx++;
+                    return isTarget
+                        ? `<mark id="target-match" class="highlight active-match">${matchedText}</mark>`
+                        : `<mark class="highlight">${matchedText}</mark>`;
+                })
+                : escapedText;
 
             modalBody.innerHTML = highlightedFullText;
             docModal.classList.remove('hidden');
