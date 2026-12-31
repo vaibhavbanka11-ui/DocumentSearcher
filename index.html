@@ -111,12 +111,13 @@
             text-align: center;
         }
 
-        .btn:hover { background: var(--primary-dark); }
+        .btn:hover:not(:disabled) { background: var(--primary-dark); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
         .btn-full { width: 100%; }
         .btn-muted { background: #475569; padding: 8px 14px; font-size: 13px; }
-        .btn-muted:hover { background: #334155; }
+        .btn-muted:hover:not(:disabled) { background: #334155; }
         .btn-danger { background: var(--danger); padding: 8px 14px; font-size: 13px; }
-        .btn-danger:hover { background: #dc2626; }
+        .btn-danger:hover:not(:disabled) { background: #dc2626; }
 
         #login-error {
             color: var(--danger);
@@ -294,6 +295,46 @@
 
         mark.highlight.active-match { background-color: var(--highlight-active); color: #fff; }
 
+        /* PAGINATION */
+        .pagination-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 16px;
+            padding-top: 14px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .pagination-controls {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .page-btn {
+            background: #e2e8f0;
+            color: var(--text-main);
+            border: none;
+            padding: 7px 12px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .page-btn:hover:not(:disabled) { background: #cbd5e1; }
+        .page-btn.active { background: var(--primary); color: #fff; }
+        .page-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+        .page-summary {
+            font-size: 13px;
+            color: var(--text-muted);
+            font-weight: 500;
+        }
+
         /* DOCUMENT VIEWER MODAL */
         .modal-overlay {
             position: fixed;
@@ -394,7 +435,7 @@
     <div id="login-screen">
         <div class="login-card">
             <h1>Mukesh Search Engine</h1>
-            <p class="subtitle">Sign in with your Firebase Email & Password</p>
+            <p class="subtitle">Sign in with your Firebase Email &amp; Password</p>
 
             <form id="login-form">
                 <div class="form-group">
@@ -421,7 +462,6 @@
             <div class="user-info">
                 <span id="welcome-user">Welcome!</span>
                 <button class="btn btn-muted" id="sync-now-btn">Sync Cloud</button>
-                <button class="btn btn-muted" id="clear-db-btn">Clear Library</button>
                 <button class="btn btn-danger" id="logout-btn">Logout</button>
             </div>
         </header>
@@ -430,7 +470,7 @@
             <div class="card">
                 <h2>1. Upload Any Files or Folders</h2>
                 <div class="upload-box" id="drop-zone">
-                    <p><strong>Drag & drop any files or folders here</strong></p>
+                    <p><strong>Drag &amp; drop any files or folders here</strong></p>
                     <p style="font-size: 13px; color: #64748b; margin-top: 6px;">
                         Streams straight to IndexedDB + Firebase Realtime DB • Duplicates blocked
                     </p>
@@ -457,6 +497,7 @@
                 <h2>3. Search Results</h2>
                 <div id="results-meta" class="results-meta">Upload files or folders and enter a word to start searching.</div>
                 <div id="results-container"></div>
+                <div id="pagination-bar" class="pagination-bar hidden"></div>
             </div>
         </div>
     </div>
@@ -515,8 +556,14 @@
         let totalDocCount = 0;
         let toastTimer = null;
 
-        const MAX_MATCHED_DOCS_DISPLAYED = 100;
+        /* Pagination state for full search results */
+        const RESULTS_PER_PAGE = 25;
         const MAX_SNIPPETS_PER_DOC = 5;
+        let lastSearchQuery = '';
+        let lastSearchMatches = []; // Array of { key, name, matchCount, snippets }
+        let lastSearchOccurrences = 0;
+        let lastSearchElapsedSec = '0.00';
+        let currentPage = 1;
 
         /* DOM References */
         const loginScreen = document.getElementById('login-screen');
@@ -526,7 +573,6 @@
         const loginSubmitBtn = document.getElementById('login-submit-btn');
         const welcomeUser = document.getElementById('welcome-user');
         const syncNowBtn = document.getElementById('sync-now-btn');
-        const clearDbBtn = document.getElementById('clear-db-btn');
         const logoutBtn = document.getElementById('logout-btn');
 
         const dropZone = document.getElementById('drop-zone');
@@ -540,6 +586,7 @@
         const searchBtn = document.getElementById('search-btn');
         const resultsMeta = document.getElementById('results-meta');
         const resultsContainer = document.getElementById('results-container');
+        const paginationBar = document.getElementById('pagination-bar');
 
         const docModal = document.getElementById('doc-modal');
         const modalTitle = document.getElementById('modal-title');
@@ -653,41 +700,6 @@
                 req.onsuccess = () => resolve(req.result || null);
                 req.onerror = () => reject(req.error);
             });
-        }
-
-        async function clearUserLibrary() {
-            if (!confirm('Delete ALL saved documents for this account from this device and Firebase?')) return;
-
-            const db = await openDatabase();
-            await new Promise((resolve, reject) => {
-                const tx = db.transaction(STORE_NAME, 'readwrite');
-                const index = tx.objectStore(STORE_NAME).index('owner');
-                const req = index.openKeyCursor(IDBKeyRange.only(currentUserId));
-                req.onsuccess = (e) => {
-                    const cursor = e.target.result;
-                    if (cursor) {
-                        tx.objectStore(STORE_NAME).delete(cursor.primaryKey);
-                        cursor.continue();
-                    }
-                };
-                tx.oncomplete = () => resolve();
-                tx.onerror = () => reject(tx.error);
-            });
-
-            localStorage.removeItem(getLastSyncKey(currentUserId));
-
-            try {
-                const deleteUrl = await getAuthRtdbUrl(`/users/${encodeURIComponent(currentUserId)}/docs.json`);
-                await fetch(deleteUrl, { method: 'DELETE' });
-                showToast('Library cleared on device & cloud.', 'success');
-            } catch (err) {
-                console.error('Failed to clear cloud docs:', err);
-                showToast('Cleared locally, but cloud delete failed.', 'error');
-            }
-
-            resultsContainer.innerHTML = '';
-            resultsMeta.textContent = 'Library cleared.';
-            await refreshDocCount();
         }
 
         /* ---------------------------------------------------
@@ -812,7 +824,6 @@
         });
 
         syncNowBtn.addEventListener('click', pullFromRealtimeDB);
-        clearDbBtn.addEventListener('click', clearUserLibrary);
         logoutBtn.addEventListener('click', () => signOut(auth));
 
         onAuthStateChanged(auth, async (user) => {
@@ -826,6 +837,9 @@
             } else {
                 currentUserId = null;
                 resultsContainer.innerHTML = '';
+                paginationBar.classList.add('hidden');
+                paginationBar.innerHTML = '';
+                lastSearchMatches = [];
                 document.getElementById('password').value = '';
                 appScreen.classList.add('hidden');
                 loginScreen.classList.remove('hidden');
@@ -1028,7 +1042,7 @@
         }
 
         /* ---------------------------------------------------
-           5. ZERO-RAM STREAMING CURSOR SEARCH
+           5. ZERO-RAM STREAMING SEARCH + PAGINATION
            --------------------------------------------------- */
         searchBtn.addEventListener('click', performStreamingSearch);
         searchInput.addEventListener('keyup', (e) => {
@@ -1038,6 +1052,11 @@
         async function performStreamingSearch() {
             const query = searchInput.value.trim();
             resultsContainer.innerHTML = '';
+            paginationBar.classList.add('hidden');
+            paginationBar.innerHTML = '';
+            lastSearchMatches = [];
+            lastSearchOccurrences = 0;
+            currentPage = 1;
 
             if (!query) {
                 resultsMeta.textContent = 'Please enter a word to search.';
@@ -1056,8 +1075,6 @@
             resultsMeta.textContent = `Scanning ${totalDocCount.toLocaleString('en-IN')} document(s)...`;
 
             let scanned = 0;
-            let totalDocsMatched = 0;
-            let totalOccurrences = 0;
 
             const db = await openDatabase();
             await new Promise((resolve, reject) => {
@@ -1076,14 +1093,29 @@
                     scanned++;
 
                     if (doc.text && doc.text.toLowerCase().includes(queryLower)) {
+                        regex.lastIndex = 0;
                         const matches = [...doc.text.matchAll(regex)];
                         if (matches.length > 0) {
-                            totalDocsMatched++;
-                            totalOccurrences += matches.length;
+                            lastSearchOccurrences += matches.length;
 
-                            if (totalDocsMatched <= MAX_MATCHED_DOCS_DISPLAYED) {
-                                renderResultCard(doc.key, doc.name, doc.text, matches, regex, query);
+                            const snippets = [];
+                            const snippetLimit = Math.min(matches.length, MAX_SNIPPETS_PER_DOC);
+                            for (let i = 0; i < snippetLimit; i++) {
+                                const match = matches[i];
+                                const start = Math.max(0, match.index - 55);
+                                const end = Math.min(doc.text.length, match.index + match[0].length + 55);
+                                let raw = doc.text.substring(start, end);
+                                if (start > 0) raw = '...' + raw;
+                                if (end < doc.text.length) raw += '...';
+                                snippets.push({ raw, matchIndex: i });
                             }
+
+                            lastSearchMatches.push({
+                                key: doc.key,
+                                name: doc.name,
+                                matchCount: matches.length,
+                                snippets
+                            });
                         }
                     }
 
@@ -1093,55 +1125,123 @@
                 req.onerror = () => reject(req.error);
             });
 
-            const secs = ((performance.now() - startTime) / 1000).toFixed(2);
-            if (totalOccurrences === 0) {
-                resultsMeta.textContent = `No results found for "${query}" (scanned ${scanned.toLocaleString('en-IN')} docs in ${secs}s).`;
-            } else {
-                const capNote = totalDocsMatched > MAX_MATCHED_DOCS_DISPLAYED
-                    ? ` (showing first ${MAX_MATCHED_DOCS_DISPLAYED} files)`
-                    : '';
-                resultsMeta.textContent = `Found ${totalOccurrences.toLocaleString('en-IN')} match(es) across ${totalDocsMatched.toLocaleString('en-IN')} document(s)${capNote} in ${secs}s.`;
+            lastSearchQuery = query;
+            lastSearchElapsedSec = ((performance.now() - startTime) / 1000).toFixed(2);
+
+            if (lastSearchMatches.length === 0) {
+                resultsMeta.textContent = `No results found for "${query}" (scanned ${scanned.toLocaleString('en-IN')} docs in ${lastSearchElapsedSec}s).`;
+                return;
             }
+
+            renderSearchPage(1);
         }
 
-        function renderResultCard(key, name, text, matches, regex, query) {
-            const resultItem = document.createElement('div');
-            resultItem.className = 'result-item';
+        function renderSearchPage(page) {
+            const totalDocs = lastSearchMatches.length;
+            const totalPages = Math.max(1, Math.ceil(totalDocs / RESULTS_PER_PAGE));
+            currentPage = Math.min(Math.max(1, page), totalPages);
 
-            const header = document.createElement('div');
-            header.className = 'result-header';
-            header.innerHTML = `
-                <span class="result-doc-label">${escapeHTML(name)}</span>
-                <span class="result-count">${matches.length} match${matches.length > 1 ? 'es' : ''}</span>
-            `;
-            resultItem.appendChild(header);
+            const startIdx = (currentPage - 1) * RESULTS_PER_PAGE;
+            const endIdx = Math.min(totalDocs, startIdx + RESULTS_PER_PAGE);
+            const pageDocs = lastSearchMatches.slice(startIdx, endIdx);
 
-            const maxSnippets = Math.min(matches.length, MAX_SNIPPETS_PER_DOC);
-            for (let i = 0; i < maxSnippets; i++) {
-                const match = matches[i];
-                const snippetStart = Math.max(0, match.index - 55);
-                const snippetEnd = Math.min(text.length, match.index + match[0].length + 55);
+            resultsMeta.textContent =
+                `Found ${lastSearchOccurrences.toLocaleString('en-IN')} match(es) across ` +
+                `${totalDocs.toLocaleString('en-IN')} document(s) in ${lastSearchElapsedSec}s ` +
+                `• Showing ${startIdx + 1}–${endIdx} (Page ${currentPage} of ${totalPages})`;
 
-                let rawSnippet = text.substring(snippetStart, snippetEnd);
-                if (snippetStart > 0) rawSnippet = '...' + rawSnippet;
-                if (snippetEnd < text.length) rawSnippet += '...';
+            const safeQuery = lastSearchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const highlightRegex = new RegExp(safeQuery, 'gi');
 
-                const highlightedSnippet = escapeHTML(rawSnippet).replace(
-                    regex,
-                    (matchedText) => `<mark class="highlight">${matchedText}</mark>`
-                );
+            resultsContainer.innerHTML = '';
+            for (const docMeta of pageDocs) {
+                const resultItem = document.createElement('div');
+                resultItem.className = 'result-item';
 
-                const snippetDiv = document.createElement('div');
-                snippetDiv.className = 'snippet';
-                snippetDiv.innerHTML = `
-                    ${highlightedSnippet}
-                    <span class="snippet-hint">Click to open ${escapeHTML(name)} at this match</span>
+                const header = document.createElement('div');
+                header.className = 'result-header';
+                header.innerHTML = `
+                    <span class="result-doc-label">${escapeHTML(docMeta.name)}</span>
+                    <span class="result-count">${docMeta.matchCount} match${docMeta.matchCount > 1 ? 'es' : ''}</span>
                 `;
-                snippetDiv.addEventListener('click', () => openDocumentModal(key, query, i));
-                resultItem.appendChild(snippetDiv);
+                resultItem.appendChild(header);
+
+                for (const snip of docMeta.snippets) {
+                    highlightRegex.lastIndex = 0;
+                    const highlighted = escapeHTML(snip.raw).replace(
+                        highlightRegex,
+                        (matchedText) => `<mark class="highlight">${matchedText}</mark>`
+                    );
+
+                    const snippetDiv = document.createElement('div');
+                    snippetDiv.className = 'snippet';
+                    snippetDiv.innerHTML = `
+                        ${highlighted}
+                        <span class="snippet-hint">Click to open ${escapeHTML(docMeta.name)} at this match</span>
+                    `;
+                    snippetDiv.addEventListener('click', () => openDocumentModal(docMeta.key, lastSearchQuery, snip.matchIndex));
+                    resultItem.appendChild(snippetDiv);
+                }
+
+                resultsContainer.appendChild(resultItem);
             }
 
-            resultsContainer.appendChild(resultItem);
+            renderPaginationBar(totalPages);
+        }
+
+        function renderPaginationBar(totalPages) {
+            paginationBar.innerHTML = '';
+            if (totalPages <= 1) {
+                paginationBar.classList.add('hidden');
+                return;
+            }
+
+            paginationBar.classList.remove('hidden');
+
+            const summary = document.createElement('div');
+            summary.className = 'page-summary';
+            summary.textContent = `Page ${currentPage} of ${totalPages}`;
+            paginationBar.appendChild(summary);
+
+            const controls = document.createElement('div');
+            controls.className = 'pagination-controls';
+
+            const prevBtn = document.createElement('button');
+            prevBtn.className = 'page-btn';
+            prevBtn.textContent = 'Prev';
+            prevBtn.disabled = currentPage === 1;
+            prevBtn.addEventListener('click', () => {
+                renderSearchPage(currentPage - 1);
+                document.getElementById('results-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+            controls.appendChild(prevBtn);
+
+            const windowRadius = 2;
+            const startPage = Math.max(1, currentPage - windowRadius);
+            const endPage = Math.min(totalPages, currentPage + windowRadius);
+
+            for (let p = startPage; p <= endPage; p++) {
+                const btn = document.createElement('button');
+                btn.className = `page-btn${p === currentPage ? ' active' : ''}`;
+                btn.textContent = String(p);
+                btn.addEventListener('click', () => {
+                    renderSearchPage(p);
+                    document.getElementById('results-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+                });
+                controls.appendChild(btn);
+            }
+
+            const nextBtn = document.createElement('button');
+            nextBtn.className = 'page-btn';
+            nextBtn.textContent = 'Next';
+            nextBtn.disabled = currentPage === totalPages;
+            nextBtn.addEventListener('click', () => {
+                renderSearchPage(currentPage + 1);
+                document.getElementById('results-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+            controls.appendChild(nextBtn);
+
+            paginationBar.appendChild(controls);
         }
 
         /* ---------------------------------------------------
@@ -1187,13 +1287,13 @@
         });
 
         function escapeHTML(str) {
-    return str
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-}
+            return str
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
     </script>
 </body>
 </html>
